@@ -200,6 +200,47 @@ function reset(){
   <div class="label" id="countStatus">SIAP</div>
   <button onclick="startCountdown()">MULAI COUNTDOWN</button>
 </div>
+ 
+let countdownInterval = null;
+
+function startCountdown() {
+  if (countdownInterval) return;
+
+  let seconds = 10;
+  const number = document.getElementById("countNumber");
+  const status = document.getElementById("countStatus");
+
+  const red = document.getElementById("redLight");
+  const yellow = document.getElementById("yellowLight");
+  const green = document.getElementById("greenLight");
+
+  function updateLights() {
+    number.textContent = seconds;
+
+    red.style.background = seconds >= 6 ? "#ff2222" : "#441111";
+    yellow.style.background = seconds <= 5 && seconds >= 2 ? "#ffcc00" : "#443300";
+    green.style.background = seconds <= 1 ? "#00dd55" : "#004422";
+
+    status.textContent =
+      seconds >= 6 ? "MERAH" :
+      seconds >= 2 ? "KUNING" :
+      "HIJAU";
+
+    if (seconds === 0) {
+      clearInterval(countdownInterval);
+      countdownInterval = null;
+      status.textContent = "SELESAI";
+      number.textContent = "0";
+      return;
+    }
+
+    seconds--;
+  }
+
+  updateLights();
+  countdownInterval = setInterval(updateLights, 1000);
+}
+
 
 </script>
 </body>

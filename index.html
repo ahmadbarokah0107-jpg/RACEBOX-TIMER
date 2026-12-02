@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -8,242 +7,185 @@
 <style>
 *{box-sizing:border-box}
 body{
- margin:0;background:#090d14;color:white;
+ margin:0;background:#080a0d;color:white;
  font-family:Arial,sans-serif;text-align:center;
- padding:20px;
 }
-h1{color:#00e5ff;letter-spacing:2px}
-.card{
- background:#151e2b;border-radius:16px;
- padding:20px;margin:14px auto;max-width:450px;
+header{padding:18px;font-size:22px;font-weight:bold;letter-spacing:3px}
+.status{color:#888;font-size:12px}
+.speed{
+ margin:20px auto 10px;
+ font-size:100px;font-weight:bold;color:#00e5ff;
 }
+.unit{font-size:17px;color:#aaa}
+.panel{
+ background:#151a20;border:1px solid #292f37;
+ border-radius:15px;margin:12px;padding:18px;
+}
+.label{color:#999;font-size:13px}
+.value{font-size:36px;font-weight:bold;margin-top:8px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px}
+.grid .panel{margin:0}
 button{
- border:0;border-radius:10px;padding:14px;
+ border:0;border-radius:10px;padding:15px 20px;
  font-size:16px;font-weight:bold;margin:5px;
+ background:#00cce8;color:#001014;
 }
-.distance{background:#26384c;color:white}
-.active{background:#00c9ed;color:#001018}
-.start{background:#00d878;color:#001a0d;width:42%}
-.reset{background:#ff4545;color:white;width:42%}
-.value{font-size:48px;font-weight:bold;color:#00e5ff}
-.small{color:#aab7c8;font-size:13px}
-select{
- background:#26384c;color:white;padding:12px;
- border:0;border-radius:8px;
-}
+button:disabled{opacity:.4}
+.modes button{background:#252c34;color:white}
+.modes button.active{background:#00d9f5;color:black}
+.controls{margin:20px 0}
+#message{color:#aaa;font-size:13px;padding:10px}
 </style>
 </head>
 <body>
+<header>RACEBOX TIMER</header>
+<div class="status" id="gps">GPS BELUM AKTIF</div>
 
-<h1>RACEBOX TIMER</h1>
-<p class="small">GPS WALK / RUN TRACKER</p>
+<div class="speed" id="speed">0.0</div>
+<div class="unit">KM/H</div>
 
-<div class="card">
- <p>PILIH JARAK</p>
- <button class="distance active" onclick="choose(20,this)">20 M</button>
- <button class="distance" onclick="choose(100,this)">100 M</button>
- <button class="distance" onclick="choose(201,this)">201 M</button>
+<div class="grid">
+ <div class="panel">
+  <div class="label">TIME</div>
+  <div class="value" id="timer">0.000</div>
+  <div class="label">SECONDS</div>
+ </div>
+ <div class="panel">
+  <div class="label">DISTANCE</div>
+  <div class="value" id="distance">0.0</div>
+  <div class="label">METERS</div>
+ </div>
 </div>
 
-<div class="card">
- <p>WAKTU</p>
- <div class="value" id="timer">0.000</div>
- <p class="small">DETIK</p>
+<div class="panel">
+ <div class="label">BEST SPEED</div>
+ <div class="value" id="best">0.0 KM/H</div>
 </div>
 
-<div class="card">
- <p>KECEPATAN GPS</p>
- <div class="value" id="speed">0.0</div>
- <p>KM/H</p>
- <hr>
- <p>JARAK TEMPUH</p>
- <div class="value" id="distance">0.0</div>
- <p>METER</p>
+<div class="label">PILIH JARAK</div>
+<div class="modes">
+ <button onclick="setMode(20,this)" class="active">20 M</button>
+ <button onclick="setMode(100,this)">100 M</button>
+ <button onclick="setMode(201,this)">201 M</button>
 </div>
 
-<div class="card">
- <button class="start" onclick="start()">START</button>
- <button class="reset" onclick="reset()">RESET</button>
- <p id="status" class="small">Siap memulai</p>
- <p id="accuracy" class="small">GPS belum aktif</p>
+<div class="controls">
+ <button onclick="start()">START</button>
+ <button onclick="stop()">STOP</button>
+ <button onclick="reset()">RESET</button>
 </div>
 
-<div class="card">
- <h3>HASIL</h3>
- <div id="result">Belum ada hasil</div>
-</div>
-
-<p class="small">
-Gunakan hanya untuk berjalan atau berlari di area
-pejalan kaki yang aman. Bukan untuk pengujian kendaraan.
-GPS HP tidak menjamin akurasi jarak pendek.
-</p>
+<div id="message">Tekan START untuk mengaktifkan GPS</div>
 
 <script>
-let target=20;
+let mode=20;
 let running=false;
 let watch=null;
 let startTime=0;
 let elapsed=0;
-let totalDistance=0;
-let lastPosition=null;
+let distance=0;
+let speed=0;
+let best=0;
+let previous=null;
 let lastTime=0;
-let timerLoop=null;
+let positions=[];
+let completed=false;
 
-function choose(m,btn){
+function setMode(m,btn){
  if(running)return;
- target=m;
- document.querySelectorAll('.distance')
+ mode=m;
+ document.querySelectorAll('.modes button')
  .forEach(b=>b.classList.remove('active'));
  btn.classList.add('active');
  reset();
 }
 
-function distanceBetween(a,b){
- const R=6371000;
- const rad=x=>x*Math.PI/180;
- const dLat=rad(b.latitude-a.latitude);
- const dLon=rad(b.longitude-a.longitude);
- const x=Math.sin(dLat/2)**2+
- Math.cos(rad(a.latitude))*
- Math.cos(rad(b.latitude))*
- Math.sin(dLon/2)**2;
- return R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));
-}
-
 function start(){
  if(running)return;
-
  if(!navigator.geolocation){
-  statusText("GPS tidak didukung browser");
+  message.textContent='GPS tidak didukung browser';
   return;
  }
-
- if(!window.isSecureContext){
-  statusText("Buka website melalui HTTPS");
-  return;
- }
-
  running=true;
- totalDistance=0;
- elapsed=0;
- lastPosition=null;
+ completed=false;
+ startTime=performance.now()-elapsed;
  lastTime=0;
- startTime=0;
+ previous=null;
+ message.textContent='Mencari sinyal GPS...';
 
- document.getElementById("result").innerText="Berjalan...";
- statusText("Menunggu sinyal GPS...");
+ watch=navigator.geolocation.watchPosition(pos=>{
+  let now=performance.now();
+  let p=pos.coords;
+  document.getElementById('gps').textContent=
+   'GPS AKTIF • AKURASI '+Math.round(p.accuracy)+' M';
 
- watch=navigator.geolocation.watchPosition(
-  updateGPS,
-  errorGPS,
-  {
-   enableHighAccuracy:true,
-   maximumAge:0,
-   timeout:15000
+  if(p.accuracy>30)return;
+
+  if(previous){
+   let d=calcDistance(previous.latitude,previous.longitude,
+   p.latitude,p.longitude);
+   let dt=(now-lastTime)/1000;
+
+   if(d>0 && dt>0 && d<100){
+    distance+=d;
+    speed=(d/dt)*3.6;
+    if(speed>best)best=speed;
+   }
   }
- );
-}
 
-function updateGPS(position){
- if(!running)return;
-
- const p=position.coords;
- const now=performance.now();
-
- document.getElementById("accuracy").innerText=
- "Akurasi GPS: ±"+Math.round(p.accuracy)+" meter";
-
- if(p.accuracy>20){
-  statusText("Sinyal GPS kurang akurat");
-  return;
- }
-
- if(startTime===0){
-  startTime=now;
-  lastPosition=p;
+  previous=p;
   lastTime=now;
-  timerLoop=setInterval(updateTimer,30);
-  statusText("Timer berjalan");
-  return;
- }
-
- let dt=(now-lastTime)/1000;
- let meters=distanceBetween(lastPosition,p);
-
- // Filter lonjakan GPS yang tidak wajar.
- if(dt>0 && dt<=5 && meters/dt<=12){
-  totalDistance+=meters;
- }
-
- lastPosition=p;
- lastTime=now;
-
- document.getElementById("distance").innerText=
- totalDistance.toFixed(1);
-
- let gpsSpeed=p.speed;
- if(gpsSpeed!==null && Number.isFinite(gpsSpeed)){
-  document.getElementById("speed").innerText=
-  Math.max(0,gpsSpeed*3.6).toFixed(1);
- }
-
- if(totalDistance>=target){
-  finish();
- }
+  update();
+ },err=>{
+  message.textContent='GPS gagal: '+err.message;
+ },{enableHighAccuracy:true,maximumAge:0,timeout:20000});
 }
 
-function updateTimer(){
- if(!running||!startTime)return;
- elapsed=(performance.now()-startTime)/1000;
- document.getElementById("timer").innerText=
- elapsed.toFixed(3);
+function calcDistance(lat1,lon1,lat2,lon2){
+ const R=6371000;
+ const rad=x=>x*Math.PI/180;
+ let a=Math.sin(rad(lat2-lat1)/2)**2+
+ Math.cos(rad(lat1))*Math.cos(rad(lat2))*
+ Math.sin(rad(lon2-lon1)/2)**2;
+ return 2*R*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
 }
 
-function finish(){
+function update(){
  if(!running)return;
- running=false;
- stopGPS();
- updateTimer();
- document.getElementById("result").innerHTML=
- "<b>"+target+" M SELESAI</b><br>"+
- "Waktu: "+elapsed.toFixed(3)+" detik";
- statusText("Selesai!");
+ elapsed=performance.now()-startTime;
+ document.getElementById('timer').textContent=
+ (elapsed/1000).toFixed(3);
+ document.getElementById('distance').textContent=
+ distance.toFixed(1);
+ document.getElementById('speed').textContent=speed.toFixed(1);
+ document.getElementById('best').textContent=best.toFixed(1)+' KM/H';
+ if(distance>=mode){
+  stop();
+  completed=true;
+  message.textContent='FINISH '+mode+' M';
+ }
+ requestAnimationFrame(update);
 }
 
-function stopGPS(){
+function stop(){
+ running=false;
  if(watch!==null){
   navigator.geolocation.clearWatch(watch);
   watch=null;
  }
- clearInterval(timerLoop);
+ elapsed=performance.now()-startTime;
+ message.textContent='TIMER DIHENTIKAN';
 }
 
 function reset(){
- running=false;
- stopGPS();
- totalDistance=0;
- elapsed=0;
- startTime=0;
- lastPosition=null;
- lastTime=0;
-
- document.getElementById("timer").innerText="0.000";
- document.getElementById("speed").innerText="0.0";
- document.getElementById("distance").innerText="0.0";
- document.getElementById("result").innerText="Belum ada hasil";
- document.getElementById("accuracy").innerText="GPS belum aktif";
- statusText("Siap memulai");
-}
-
-function errorGPS(error){
- running=false;
- stopGPS();
- statusText("GPS gagal: "+error.message);
-}
-
-function statusText(text){
- document.getElementById("status").innerText=text;
+ stop();
+ elapsed=0;distance=0;speed=0;best=0;
+ previous=null;lastTime=0;completed=false;
+ document.getElementById('timer').textContent='0.000';
+ document.getElementById('distance').textContent='0.0';
+ document.getElementById('speed').textContent='0.0';
+ document.getElementById('best').textContent='0.0 KM/H';
+ message.textContent='Siap memulai';
 }
 </script>
 </body>

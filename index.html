@@ -188,6 +188,19 @@ function reset(){
  document.getElementById('best').textContent='0.0 KM/H';
  message.textContent='Siap memulai';
 }
+ 
+<div class="panel" id="countdownPanel">
+  <div class="label">START COUNTDOWN</div>
+  <div style="display:flex;justify-content:center;gap:15px;margin:20px">
+    <div id="redLight" style="width:55px;height:55px;border-radius:50%;background:#552020"></div>
+    <div id="yellowLight" style="width:55px;height:55px;border-radius:50%;background:#554b20"></div>
+    <div id="greenLight" style="width:55px;height:55px;border-radius:50%;background:#204b30"></div>
+  </div>
+  <div class="value" id="countNumber">10</div>
+  <div class="label" id="countStatus">SIAP</div>
+  <button onclick="startCountdown()">MULAI COUNTDOWN</button>
+</div>
+
 </script>
 </body>
 </html>

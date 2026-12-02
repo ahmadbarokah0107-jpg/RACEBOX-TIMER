@@ -1,139 +1,380 @@
 
-<!DOCTYPE html>
-<html lang="id">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RACEBOX TIMER</title>
-<style>
-*{box-sizing:border-box}
-body{margin:0;background:#090b0f;color:white;font-family:Arial;text-align:center;padding:16px}
-h1{color:#ff3030;letter-spacing:3px}
-.panel{background:#171b22;padding:20px;border-radius:16px;margin:15px auto;max-width:450px}
-.lights{display:flex;justify-content:center;gap:16px}
-.light{width:62px;height:62px;border-radius:50%;background:#34383e;border:3px solid #555}
-.red.on{background:red;box-shadow:0 0 20px red}
-.yellow.on{background:#ffcc00;box-shadow:0 0 20px yellow}
-.green.on{background:#00ee65;box-shadow:0 0 20px #00ee65}
-#count{font-size:65px;font-weight:bold;margin:15px}
-#timer{font-size:52px;color:#00ed75;font-weight:bold}
-button{border:0;border-radius:10px;padding:14px 20px;margin:5px;font-size:16px;font-weight:bold;background:#ff3030;color:white}
-.lap{background:#168bff}
-.finish{background:#00a95c}
-.reset{background:#555}
-table{width:100%;border-collapse:collapse}
-td,th{padding:9px;border-bottom:1px solid #444}
-</style>
-</head>
-<body>
-<h1>RACEBOX TIMER</h1>
+ <div class="label">PILIH COUNTDOWN</div>
+ <button class="option" onclick="setCountdown(3)">3 DETIK</button>
+ <button class="option" onclick="setCountdown(6)">6 DETIK</button>
+ <button class="option" onclick="setCountdown(10)">10 DETIK</button>
 
-<div class="panel">
-<h3>START LIGHT</h3>
-<div class="lights">
-<div class="light red" id="red"></div>
-<div class="light yellow" id="yellow"></div>
-<div class="light green" id="green"></div>
-</div>
-<div id="count">10</div>
-</div>
+ <button class="full" onclick="saveSettings()">SIMPAN PENGATURAN</button>
 
-<div class="panel">
-<h3>STOPWATCH</h3>
-<div id="timer">0.000</div>
-<p id="status">SIAP START</p>
-<button onclick="start()">START</button>
-<button class="lap" onclick="lap()">LAP</button>
-<button class="finish" onclick="finish()">FINISH</button>
-<button class="reset" onclick="reset()">RESET</button>
+ <hr style="border-color:#303943;margin:20px 0">
+ <h3>📋 RIWAYAT</h3>
+ <div id="historyList"></div>
+ <button class="full secondary" onclick="clearHistory()">HAPUS RIWAYAT</button>
 </div>
-
-<div class="panel">
-<h3>HASIL LAP</h3>
-<table>
-<thead><tr><th>Lap</th><th>Waktu</th></tr></thead>
-<tbody id="results"></tbody>
-</table>
 </div>
 
 <script>
-let running=false;
-let started=false;
-let startTime=0;
-let raf=null;
-let countdown=null;
-let lastLap=0;
-let lapNumber=0;
+let selectedDistance=0;
+let countdownSeconds=6;
+let gpsWatch=null;
+let records=JSON.parse(localStorage.getItem("rbHistory")||"[]");
+let timerInterval=null;
+let seconds=0;
+let totalDistance=0;
+let lastPosition=null;
+let tracking=false;
 
-function light(id,on){
- document.getElementById(id).classList.toggle("on",on);
+function openMenu(){
+ document.getElementById("menu").classList.add("show");
+ renderHistory();
 }
-function clearLights(){
- ["red","yellow","green"].forEach(x=>light(x,false));
+function closeMenu(){
+ document.getElementById("menu").classList.remove("show");
 }
-function start(){
- if(started)return;
- reset();
- started=true;
- running=false;
- let n=10;
- light("red",true);
- document.getElementById("status").textContent="BERSIAP";
- countdown=setInterval(()=>{
- n--;
- document.getElementById("count").textContent=n;
- if(n===3)light("yellow",true);
- if(n<=0){
- clearInterval(countdown);
- clearLights();
- light("green",true);
- document.getElementById("count").textContent="GO!";
- document.getElementById("status").textContent="BERJALAN";
- startTime=performance.now();
- running=true;
- runTimer();
+function chooseDistance(n){
+ selectedDistance=n;
+ [0,1,2].forEach(i=>
+ document.getElementById("d"+i).classList.toggle("selected",i===n));
+}
+function setCountdown(n){
+ countdownSeconds=n;
+}
+function saveSettings(){
+ localStorage.setItem("rbDistance",selectedDistance);
+ localStorage.setItem("rbCountdown",countdownSeconds);
+ closeMenu();
+}
+function toggleGPS(){
+ if(!navigator.geolocation){
+  alert("GPS tidak didukung browser ini");
+  return;
  }
+ if(gpsWatch!==null){
+  navigator.geolocation.clearWatch(gpsWatch);
+  gpsWatch=null;
+  document.getElementById("gps").textContent="OFF";
+  return;
+ }
+ gpsWatch=navigator.geolocation.watchPosition(pos=>{
+  const c=pos.coords;
+  document.getElementById("gps").textContent="AKTIF";
+  document.getElementById("gps").className="value green";
+  document.getElementById("accuracy").textContent=
+   Math.round(c.accuracy)+" m";
+  document.getElementById("gpsInfo").textContent=
+   "GPS terhubung";
+  if(c.speed!==null){
+   document.getElementById("speed").textContent=
+    (c.speed*3.6).toFixed(1);
+  }
+  if(tracking){
+   if(lastPosition){
+    const d=distanceBetween(
+     lastPosition.latitude,lastPosition.longitude,
+     c.latitude,c.longitude
+    );
+    if(d<100)totalDistance+=d;
+    document.getElementById("distance").textContent=
+     (totalDistance/1000).toFixed(3);
+   }
+   lastPosition=c;
+  }
+ },err=>{
+  document.getElementById("gpsInfo").textContent=
+   "GPS belum tersedia. Periksa izin lokasi.";
+ },{enableHighAccuracy:true,maximumAge:1000,timeout:15000});
+}
+function distanceBetween(a,b,c,d){
+ const R=6371000;
+ const rad=x=>x*Math.PI/180;
+ const x=rad(c-a),y=rad(d-b);
+ const h=Math.sin(x/2)**2+
+ Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(y/2)**2;
+ return 2*R*Math.asin(Math.sqrt(h));
+}
+function startCountdown(){
+ if(timerInterval)return;
+ let n=countdownSeconds;
+ let count=document.getElementById("timer");
+ lights("red");
+ count.textContent=n;
+ timerInterval=setInterval(()=>{
+  n--;
+  count.textContent=n>0?n:"GO!";
+  if(n===Math.ceil(countdownSeconds/2))lights("yellow");
+  if(n<=0){
+   clearInterval(timerInterval);
+   timerInterval=null;
+   lights("green");
+   startActivityClock();
+  }
  },1000);
 }
-function runTimer(){
- if(!running)return;
- let t=(performance.now()-startTime)/1000;
- document.getElementById("timer").textContent=t.toFixed(3);
- raf=requestAnimationFrame(runTimer);
+function lights(c){
+ ["red","yellow","green"].forEach(x=>{
+  document.getElementById(x).classList.remove("active");
+ });
+ if(c)document.getElementById(c).classList.add("active");
 }
-function lap(){
- if(!running)return;
- let total=(performance.now()-startTime)/1000;
- lapNumber++;
- let split=total-lastLap;
- lastLap=total;
- let tr=document.createElement("tr");
- tr.innerHTML="<td>"+lapNumber+"</td><td>"+split.toFixed(3)+" s</td>";
- document.getElementById("results").appendChild(tr);
+function startActivityClock(){
+ tracking=true;
+ lastPosition=null;
+ totalDistance=0;
+ seconds=0;
+ clearInterval(window.activityInterval);
+ window.activityInterval=setInterval(()=>{
+  seconds++;
+  document.getElementById("duration").textContent=
+   String(Math.floor(seconds/60)).padStart(2,"0")+":"+
+   String(seconds%60).padStart(2,"0");
+ },1000);
 }
-function finish(){
- if(!running)return;
- running=false;
- cancelAnimationFrame(raf);
- let total=(performance.now()-startTime)/1000;
- document.getElementById("timer").textContent=total.toFixed(3);
- document.getElementById("status").textContent="FINISH";
- light("green",false);
- started=false;
+function resetTimer(){
+ clearInterval(timerInterval);
+ clearInterval(window.activityInterval);
+ timerInterval=null;
+ tracking=false;
+ seconds=0;
+ totalDistance=0;
+ lastPosition=null;
+ document.getElementById("timer").textContent="00:00.000";
+ document.getElementById("duration").textContent="00:00";
+ document.getElementById("distance").textContent="0.000";
+ lights(null);
 }
-function reset(){
- running=false;
- started=false;
+function saveRecord(){
+ records.unshift({
+  date:new Date().toLocaleString("id-ID"),
+  distance:totalDistance.toFixed(0),
+  duration:seconds,
+  countdown:countdownSeconds
+ });
+ records=records.slice(0,50);
+ localStorage.setItem("rbHistory",JSON.stringify(records));
+ renderHistory();
+ alert("Riwayat tersimpan");
+}
+function renderHistory(){
+ const el=document.getElementById("historyList");
+ if(!records.length){
+  el.innerHTML='<div class="empty">Belum ada riwayat</div>';
+  return;
+ }
+ el.innerHTML=records.map(r=>
+  '<div class="history">'+r.date+
+  '<br>Jarak aktivitas: '+r.distance+' meter'+
+  '<br>Durasi: '+r.duration+' detik'+
+  '<br>Countdown: '+r.countdown+' detik</div>'
+ ).join("");
+}
+function clearHistory(){
+ if(confirm("Hapus semua riwayat?")){
+  records=[];
+  localStorage.removeItem("rbHistory");
+  renderHistory();
+ }
+}
+selectedDistance=Number(localStorage.getItem("rbDistance")||0);
+countdownSeconds=Number(localStorage.getItem("rbCountdown")||6);
+chooseDistance(selectedDistance);
+renderHistory();
+</script>
+</body>
+</html>
+
+<div class="row">
+ <div class="panel">
+  <div class="label">JARAK AKTIVITAS</div>
+  <div class="value" id="distance">0.000</div>
+  <div class="label">KM</div>
+ </div>
+ <div class="panel">
+  <div class="label">DURASI</div>
+  <div class="value" id="duration">00:00</div>
+  <div class="label">MENIT:DETIK</div>
+ </div>
+</div>
+
+<div class="panel">
+ <div class="label">PILIHAN JARAK DEMO</div>
+ <div class="value" id="currentDistance">20 - 60 - 120 - 201</div>
+ <div class="label" style="margin-top:8px">PENGATURAN MELALUI MENU</div>
+</div>
+
+<div class="panel">
+ <div class="label">GPS INFORMATION</div>
+ <div class="value" id="gpsInfo">Menunggu GPS...</div>
+ <button class="full secondary" onclick="saveRecord()">SIMPAN RIWAYAT</button>
+</div>
+<div class="note">RACEBOX STYLE DASHBOARD</div>
+</div>
+
+<div class="overlay" id="menu">
+<div class="modal">
+ <div style="display:flex;justify-content:space-between;align-items:center">
+  <h2>⚙️ SETTINGS</h2>
+  <button class="secondary" onclick="closeMenu()">✕</button>
+ </div>
+ <div class="label">PILIH JARAK DEMO</div>
+ <button class="option" id="d0" onclick="chooseDistance(0)">20 - 60 - 120 - 201</button>
+ <button class="option" id="d1" onclick="chooseDistance(1)">20 - 100 - 201 - 402</button>
+ <button class="option" id="d2" onclick="chooseDistance(2)">501</button>
+ <hr>
+ <div class="label">COUNTDOWN</div>
+ <button class="option" id="t3" onclick="chooseTime(3)">3 DETIK</button>
+ <button class="option" id="t6" onclick="chooseTime(6)">6 DETIK</button>
+ <button class="option" id="t10" onclick="chooseTime(10)">10 DETIK</button>
+ <button class="full" onclick="saveSettings()">SIMPAN PENGATURAN</button>
+ <hr>
+ <h3>📋 RIWAYAT</h3>
+ <div id="historyList"></div>
+ <button class="full secondary" onclick="clearHistory()">HAPUS RIWAYAT</button>
+</div>
+</div>
+
+<script>
+const names=["20 - 60 - 120 - 201","20 - 100 - 201 - 402","501"];
+let distanceChoice=Number(localStorage.getItem("rbDistance")||0);
+let countdownChoice=Number(localStorage.getItem("rbCountdown")||6);
+let history=JSON.parse(localStorage.getItem("rbHistory")||"[]");
+let gpsWatch=null,last=null,total=0,seconds=0;
+let countdown=null,activity=null,tracking=false;
+
+function openMenu(){
+ document.getElementById("menu").classList.add("show");
+ renderHistory();
+}
+function closeMenu(){
+ document.getElementById("menu").classList.remove("show");
+}
+function chooseDistance(n){
+ distanceChoice=n;
+ updateOptions();
+}
+function chooseTime(n){
+ countdownChoice=n;
+ updateOptions();
+}
+function updateOptions(){
+ [0,1,2].forEach(i=>document.getElementById("d"+i)
+ .classList.toggle("selected",i===distanceChoice));
+ [3,6,10].forEach(i=>document.getElementById("t"+i)
+ .classList.toggle("selected",i===countdownChoice));
+}
+function saveSettings(){
+ localStorage.setItem("rbDistance",distanceChoice);
+ localStorage.setItem("rbCountdown",countdownChoice);
+ document.getElementById("currentDistance").textContent=names[distanceChoice];
+ updateOptions();
+ closeMenu();
+}
+function toggleGPS(){
+ if(!navigator.geolocation){
+  alert("Browser tidak mendukung GPS");
+  return;
+ }
+ if(gpsWatch!==null){
+  navigator.geolocation.clearWatch(gpsWatch);
+  gpsWatch=null;
+  document.getElementById("gps").textContent="OFF";
+  return;
+ }
+ gpsWatch=navigator.geolocation.watchPosition(p=>{
+  let c=p.coords;
+  document.getElementById("gps").textContent="AKTIF";
+  document.getElementById("gps").className="value green";
+  document.getElementById("accuracy").textContent=Math.round(c.accuracy)+" m";
+  document.getElementById("gpsInfo").textContent="GPS terhubung";
+  if(c.speed!==null)
+   document.getElementById("speed").textContent=(c.speed*3.6).toFixed(1);
+  if(tracking&&last){
+   let d=distanceBetween(last.latitude,last.longitude,c.latitude,c.longitude);
+   if(d<100)total+=d;
+   document.getElementById("distance").textContent=(total/1000).toFixed(3);
+  }
+  if(tracking)last=c;
+ },e=>{
+  document.getElementById("gpsInfo").textContent="GPS tidak tersedia. Periksa izin lokasi.";
+ },{enableHighAccuracy:true,maximumAge:1000,timeout:15000});
+}
+function distanceBetween(a,b,c,d){
+ const r=x=>x*Math.PI/180,R=6371000;
+ let x=r(c-a),y=r(d-b);
+ let h=Math.sin(x/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(y/2)**2;
+ return 2*R*Math.asin(Math.sqrt(h));
+}
+function lights(c){
+ ["red","yellow","green"].forEach(x=>document.getElementById(x).classList.remove("active"));
+ if(c)document.getElementById(c).classList.add("active");
+}
+function startCountdown(){
+ if(countdown)return;
+ let n=countdownChoice;
+ document.getElementById("timer").textContent=n;
+ lights("red");
+ countdown=setInterval(()=>{
+  n--;
+  document.getElementById("timer").textContent=n>0?n:"GO!";
+  if(n===Math.ceil(countdownChoice/2))lights("yellow");
+  if(n<=0){
+   clearInterval(countdown);
+   countdown=null;
+   lights("green");
+   startActivity();
+  }
+ },1000);
+}
+function startActivity(){
+ tracking=true;last=null;total=0;seconds=0;
+ clearInterval(activity);
+ activity=setInterval(()=>{
+  seconds++;
+  document.getElementById("duration").textContent=
+   String(Math.floor(seconds/60)).padStart(2,"0")+":"+
+   String(seconds%60).padStart(2,"0");
+ },1000);
+}
+function resetActivity(){
  clearInterval(countdown);
- cancelAnimationFrame(raf);
- clearLights();
- document.getElementById("count").textContent="10";
- document.getElementById("timer").textContent="0.000";
- document.getElementById("status").textContent="SIAP START";
- document.getElementById("results").innerHTML="";
- lastLap=0;
- lapNumber=0;
+ clearInterval(activity);
+ countdown=null;activity=null;tracking=false;
+ last=null;total=0;seconds=0;
+ document.getElementById("timer").textContent="00:00";
+ document.getElementById("duration").textContent="00:00";
+ document.getElementById("distance").textContent="0.000";
+ lights(null);
 }
+function saveRecord(){
+ history.unshift({
+  date:new Date().toLocaleString("id-ID"),
+  distance:total.toFixed(0),
+  duration:seconds,
+  countdown:countdownChoice
+ });
+ history=history.slice(0,50);
+ localStorage.setItem("rbHistory",JSON.stringify(history));
+ renderHistory();
+ alert("Riwayat tersimpan");
+}
+function renderHistory(){
+ let el=document.getElementById("historyList");
+ el.innerHTML=history.length?history.map(x=>
+  '<div class="history">'+x.date+
+  '<br>Jarak: '+x.distance+' meter'+
+  '<br>Durasi: '+x.duration+' detik'+
+  '<br>Countdown: '+x.countdown+' detik</div>'
+ ).join(""):"<p>Belum ada riwayat.</p>";
+}
+function clearHistory(){
+ if(confirm("Hapus semua riwayat?")){
+  history=[];
+  localStorage.removeItem("rbHistory");
+  renderHistory();
+ }
+}
+document.getElementById("currentDistance").textContent=names[distanceChoice];
+updateOptions();
+renderHistory();
 </script>
 </body>
 </html>
